@@ -1,7 +1,7 @@
 {
     "name": "vscode-terminal-osc-notifier",
     "displayName": "Terminal Notification",
-    "description": "Parse Ghostty-style OSC notifications (OSC 9 / OSC 777;notify;title;body) from integrated terminals and send OS/VS Code notifications. Click to focus the originating terminal tab.",
+    "description": "Parse terminal OSC notifications (OSC 9, OSC 777;notify;title;body, OSC 99) from integrated terminals and send OS/VS Code notifications. Click to focus the originating terminal tab.",
     "icon": "images/icon.png",
     "publisher": "wenbopan",
     "version": "0.1.4",
@@ -30,6 +30,7 @@
         "osc",
         "osc9",
         "osc777",
+        "osc99",
         "tmux",
         "ghostty"
     ],

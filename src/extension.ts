@@ -32,14 +32,16 @@ function getSetting<T>(key: string, defaultValue: T): T {
 // Detects:
 //   1) OSC 9 ; <body> BEL|ST
 //   2) OSC 777 ; notify ; <title> ; <body> BEL|ST
+//   3) OSC 99 ; <metadata> ; <payload> BEL|ST  (kitty desktop notifications)
 // Terminators: BEL (0x07) or ST (ESC \ -> \x1b\\)
 // Additionally unwraps tmux passthrough: ESC P tmux; <payload> ESC \, restoring \x1b\x1b to \x1b inside <payload>
 // Reference: tmux FAQ on passthrough / DCS tmux; prefix (see the description above)
 
-type ParsedNotification = { kind: 'osc9' | 'osc777'; title?: string; body: string };
+type ParsedNotification = { kind: 'osc9' | 'osc777' | 'osc99'; title?: string; body: string };
 
 class OscParser {
     private buffer = '';
+    private readonly osc99 = new Map<string, { title: string; body: string }>();
 
     constructor(
         private readonly onNotify: (n: ParsedNotification) => void,
@@ -90,6 +92,11 @@ class OscParser {
     private tryParseOsc(content: string) {
         const s = content.trim();
 
+        if (s.startsWith('99;')) {
+            this.tryParseOsc99(s.slice(3));
+            return;
+        }
+
         if (s.startsWith('9;')) {
             // Ghostty: 9;4 may indicate progress updates; optionally ignore
             if (this.ignoreOsc9_4 && s.startsWith('9;4;')) return;
@@ -112,6 +119,50 @@ class OscParser {
         }
 
         // Ignore other OSC types
+    }
+
+    private tryParseOsc99(rest: string) {
+        // OSC 99 ; key=value:key=value ; payload
+        const sep = rest.indexOf(';');
+        const meta = sep === -1 ? rest : rest.slice(0, sep);
+        const payload = sep === -1 ? '' : rest.slice(sep + 1);
+
+        const fields = new Map<string, string>();
+        for (const part of meta.split(':')) {
+            const eq = part.indexOf('=');
+            if (eq > 0) fields.set(part.slice(0, eq), part.slice(eq + 1));
+        }
+
+        const action = fields.get('p');
+        // p=? is a capability query answered by the terminal itself; alive/close are lifecycle controls.
+        if (!action || action === '?' || action === 'alive' || action === 'close') return;
+        if (action !== 'title' && action !== 'body') return;
+
+        const id = fields.get('i') || '0';
+        let text = payload;
+        if (fields.get('e') === '1') {
+            text = Buffer.from(payload, 'base64').toString('utf8');
+        }
+
+        let state = this.osc99.get(id);
+        if (!state) {
+            state = { title: '', body: '' };
+            this.osc99.set(id, state);
+            if (this.osc99.size > 64) {
+                const oldest = this.osc99.keys().next().value;
+                if (oldest !== undefined) this.osc99.delete(oldest);
+            }
+        }
+        if (action === 'title') state.title += text;
+        else state.body += text;
+
+        // d=0 means more chunks follow; omitted or non-zero means this is the final chunk.
+        if (fields.get('d') !== '0') {
+            this.osc99.delete(id);
+            if (state.title.length > 0 || state.body.length > 0) {
+                this.onNotify({ kind: 'osc99', title: state.title || undefined, body: state.body });
+            }
+        }
     }
 
     // Unwrap ESC P tmux; ... ESC \ and turn inner \x1b\x1b sequences back into \x1b
@@ -333,7 +384,7 @@ export function activate(ctx: vscode.ExtensionContext) {
 
             const parser = new OscParser(
                 (n) => {
-                    const title = n.kind === 'osc777' ? (n.title || 'Terminal') : 'Terminal';
+                    const title = (n.kind === 'osc777' || n.kind === 'osc99') ? (n.title || 'Terminal') : 'Terminal';
                     const body = n.body;
                     // Skip when the emitting terminal is already the focused one
                     // (user is clearly watching it — no need to interrupt).

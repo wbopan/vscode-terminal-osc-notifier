@@ -12,7 +12,7 @@ Turn terminal messages into native system notifications you can click to jump ba
 
 ## What you get
 
-- Support for two common notification escape sequences: `OSC 9;<message>` and `OSC 777;notify;<title>;<message>`.
+- Support for common notification escape sequences: `OSC 9;<message>`, `OSC 777;notify;<title>;<message>`, and `OSC 99` (kitty desktop notifications, including base64 `e=1` and multi-chunk payloads).
 - Native notifications on macOS, Windows, and Linux, with a VS Code fallback when the OS cannot send clicks back.
 - tmux passthrough handled automatically, so sequences forwarded by tmux still work.
 
@@ -34,6 +34,9 @@ printf '\e]9;Build finished\a'          # BEL terminator
 
 # Title + body (OSC 777)
 printf '\e]777;notify;Nightly Tests;All suites passed\a'
+
+# Title + body (OSC 99, base64 with e=1; d=0 marks non-final chunks, d=1 final)
+printf '\e]99;i=1:p=title:e=1:d=0;VGl0bGU=\e\\\e]99;i=1:p=body:e=1:d=1;Qm9keQ==\e\\'
 
 # Through tmux passthrough
 printf '\ePtmux;\e\e]777;notify;Deploy;Production complete\a\e\\'
